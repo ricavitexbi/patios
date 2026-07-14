@@ -1,0 +1,1054 @@
+<!DOCTYPE html>
+<html lang="en-CA">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Sirros — Overtime Cockpit · Internal Fleet</title>
+<style>
+  /* ============================================================
+     DESIGN TOKENS (Sirros)
+     ============================================================ */
+  :root {
+    --bg-deepest: #0B111C;
+    --bg-surface: #111827;
+    --bg-panel: #1A2234;
+    --bg-panel-2: #1F2940;
+    --bg-hover: #242F48;
+    --border-subtle: #2A3547;
+    --border-strong: #3A4862;
+
+    --text-primary: #E8EDF5;
+    --text-secondary: #A2ADC2;
+    --text-muted: #6B7489;
+    --text-dim: #4A5369;
+
+    --accent-primary: #2E7CE4;
+    --accent-primary-hover: #3F8AEE;
+    --accent-primary-soft: rgba(46, 124, 228, 0.12);
+
+    --kpi-red: #E74F5E;
+    --kpi-blue: #3B82F6;
+    --kpi-yellow: #F5C842;
+    --kpi-green: #1FB574;
+
+    --success: #22C89A;
+    --warning: #F5C842;
+    --danger: #E74F5E;
+
+    --sc-a: #3B82F6;
+    --sc-b: #06B6D4;
+    --sc-c: #A78BFA;
+    --sc-d: #F59E0B;
+    --sc-baseline: #6B7489;
+
+    --radius-sm: 6px;
+    --radius-md: 10px;
+    --radius-lg: 14px;
+    --radius-pill: 999px;
+
+    --shadow-md: 0 4px 16px rgba(0,0,0,0.35);
+    --shadow-lg: 0 10px 40px rgba(0,0,0,0.55);
+
+    --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    height: 100%;
+    background: var(--bg-deepest);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+  button { font-family: inherit; cursor: pointer; border: none; background: none; color: inherit; }
+  .mono { font-variant-numeric: tabular-nums; }
+  svg.chart { display: block; width: 100%; height: auto; }
+
+  /* ============================================================
+     APP LAYOUT
+     ============================================================ */
+  .app { display: grid; grid-template-columns: 240px 1fr; height: 100vh; }
+  @media (max-width: 940px) {
+    .app { grid-template-columns: 1fr; }
+    .sidebar { position: fixed; z-index: 90; left: 0; top: 0; bottom: 0; width: 240px;
+      transform: translateX(-100%); transition: transform .2s ease; }
+    .app.nav-open .sidebar { transform: none; box-shadow: var(--shadow-lg); }
+  }
+
+  /* ============================================================
+     SIDEBAR
+     ============================================================ */
+  .sidebar {
+    background: var(--bg-surface);
+    border-right: 1px solid var(--border-subtle);
+    display: flex; flex-direction: column;
+    padding: 22px 0; overflow-y: auto;
+  }
+  .sidebar::-webkit-scrollbar { width: 4px; }
+  .sidebar::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 2px; }
+
+  .logo { padding: 0 24px 28px; display: flex; align-items: center; gap: 10px; }
+  .logo-mark {
+    width: 34px; height: 34px; border-radius: 8px;
+    background: linear-gradient(135deg, #2E7CE4 0%, #5AA1F5 100%);
+    position: relative; box-shadow: 0 2px 8px rgba(46,124,228,0.35);
+  }
+  .logo-mark::before, .logo-mark::after {
+    content: ""; position: absolute; width: 18px; height: 3px;
+    background: white; border-radius: 2px; left: 8px; top: 50%; transform: skewX(-20deg);
+  }
+  .logo-mark::before { margin-top: -5px; }
+  .logo-mark::after  { margin-top: 2px; }
+  .logo-text { font-size: 22px; font-weight: 800; letter-spacing: 0.02em; font-style: italic; }
+
+  .nav-section { padding: 14px 16px; }
+  .nav-section-title {
+    font-size: 10px; font-weight: 700; letter-spacing: 0.08em;
+    color: var(--accent-primary); padding: 0 8px; margin-bottom: 4px;
+  }
+  .nav-section-subtitle { font-size: 11px; color: var(--text-dim); padding: 0 8px; margin-bottom: 12px; }
+  .nav-item {
+    display: flex; align-items: center; gap: 12px; padding: 12px;
+    border-radius: var(--radius-md); color: var(--text-secondary);
+    font-size: 13px; font-weight: 500; cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease; position: relative; margin-bottom: 2px;
+  }
+  .nav-item:hover { background: var(--bg-hover); color: var(--text-primary); }
+  .nav-item.active { background: var(--bg-panel-2); color: var(--text-primary); }
+  .nav-item.active::before {
+    content: ""; position: absolute; left: -16px; top: 50%; transform: translateY(-50%);
+    width: 3px; height: 24px; background: var(--accent-primary); border-radius: 0 2px 2px 0;
+  }
+  .nav-icon { width: 18px; height: 18px; opacity: 0.85; flex-shrink: 0; }
+
+  /* ============================================================
+     MAIN / TOPBAR
+     ============================================================ */
+  .main { display: flex; flex-direction: column; overflow: hidden; }
+  .topbar {
+    display: flex; align-items: center; gap: 12px;
+    padding: 14px 24px; border-bottom: 1px solid var(--border-subtle);
+    background: var(--bg-surface);
+  }
+  .hamburger { display: none; padding: 6px; border-radius: var(--radius-sm); color: var(--text-secondary); }
+  .hamburger:hover { background: var(--bg-hover); }
+  @media (max-width: 940px) { .hamburger { display: inline-flex; } }
+  .topbar-spacer { flex: 1; }
+  .org-selector {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 8px 14px; background: var(--bg-panel);
+    border: 1px solid var(--border-subtle); border-radius: var(--radius-pill);
+    font-size: 13px; color: var(--text-secondary); font-weight: 500;
+  }
+  .org-selector .swap-icon { width: 14px; height: 14px; color: var(--accent-primary); }
+  .demo-badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 6px 12px; border-radius: var(--radius-pill);
+    background: rgba(245,200,66,0.08); border: 1px solid rgba(245,200,66,0.35);
+    color: var(--warning); font-size: 11px; font-weight: 700; letter-spacing: 0.06em;
+  }
+  .topbar-icon { padding: 8px; border-radius: var(--radius-md); color: var(--text-secondary); }
+  .topbar-icon:hover { background: var(--bg-hover); color: var(--text-primary); }
+  .user-avatar {
+    width: 30px; height: 30px; border-radius: 50%;
+    background: linear-gradient(135deg, #2E7CE4, #5AA1F5);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: 700; color: white;
+  }
+
+  /* ============================================================
+     SCREENS
+     ============================================================ */
+  .screens-wrap { flex: 1; position: relative; overflow: hidden; }
+  .screen {
+    position: absolute; inset: 0; padding: 24px 32px 80px;
+    overflow-y: auto; opacity: 0; visibility: hidden; transition: opacity 0.2s ease;
+  }
+  .screen.active { opacity: 1; visibility: visible; }
+  .screen::-webkit-scrollbar { width: 8px; }
+  .screen::-webkit-scrollbar-track { background: transparent; }
+  .screen::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 4px; }
+  @media (prefers-reduced-motion: reduce) { .screen { transition: none; } }
+
+  .page-header {
+    display: flex; align-items: flex-end; justify-content: space-between;
+    gap: 24px; margin-bottom: 22px; flex-wrap: wrap;
+  }
+  .title-tag {
+    display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
+    background: var(--accent-primary-soft); border: 1px solid rgba(46,124,228,0.3);
+    border-radius: var(--radius-pill); font-size: 11px; font-weight: 600;
+    color: #6FAEF5; margin-bottom: 8px;
+  }
+  .title-tag svg { width: 12px; height: 12px; }
+  .page-title { font-size: 30px; font-weight: 700; letter-spacing: -0.02em; }
+  .page-subtitle { color: var(--text-muted); font-size: 14px; margin-top: 4px; max-width: 860px; }
+  .page-subtitle b { color: var(--text-secondary); font-weight: 600; }
+
+  /* ============================================================
+     KPI CARDS (gradients)
+     ============================================================ */
+  .kpi-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 22px; }
+  @media (max-width: 1100px) { .kpi-row { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 560px)  { .kpi-row { grid-template-columns: 1fr; } }
+  .kpi-card { padding: 16px 20px; border-radius: var(--radius-md); color: white; }
+  .kpi-label { font-size: 12px; font-weight: 600; opacity: 0.92; margin-bottom: 4px; }
+  .kpi-value { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .kpi-sub { font-size: 11px; opacity: 0.85; margin-top: 3px; }
+  .kpi-card.red    { background: linear-gradient(135deg, #D93E4D 0%, #E74F5E 100%); }
+  .kpi-card.blue   { background: linear-gradient(135deg, #2E7CE4 0%, #3B82F6 100%); }
+  .kpi-card.yellow { background: linear-gradient(135deg, #E8B733 0%, #F5C842 100%); color: #3A2F0A; }
+  .kpi-card.green  { background: linear-gradient(135deg, #169C65 0%, #1FB574 100%); }
+
+  /* ============================================================
+     PANELS / SECTIONS / TABLES
+     ============================================================ */
+  .panel {
+    background: var(--bg-panel); border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-lg); padding: 18px 20px; margin-bottom: 16px;
+  }
+  .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+  .section-title {
+    font-size: 13px; font-weight: 600; color: var(--text-secondary);
+    letter-spacing: 0.04em; text-transform: uppercase;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .section-title .dot { width: 6px; height: 6px; background: var(--accent-primary); border-radius: 50%; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 1000px) { .grid2 { grid-template-columns: 1fr; } }
+  .grid2 .panel { margin-bottom: 0; }
+  .row-gap { margin-bottom: 16px; }
+
+  .legend { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 10px; font-size: 12px; color: var(--text-muted); }
+  .legend .sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+
+  .chip {
+    display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px;
+    border-radius: var(--radius-pill); font-size: 10.5px; font-weight: 700; letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+  .chip.real { background: rgba(34,200,154,0.1); color: var(--success); border: 1px solid rgba(34,200,154,0.35); }
+  .chip.mock { background: rgba(245,200,66,0.08); color: var(--warning); border: 1px solid rgba(245,200,66,0.35); }
+  .chip.proj { background: rgba(167,139,250,0.1); color: var(--sc-c); border: 1px solid rgba(167,139,250,0.35); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  thead th {
+    font-size: 11px; font-weight: 700; letter-spacing: 0.05em; color: var(--text-muted);
+    text-transform: uppercase; background: var(--bg-panel-2);
+    border-bottom: 1px solid var(--border-subtle);
+    text-align: left; padding: 11px 14px;
+  }
+  tbody td { padding: 11px 14px; border-bottom: 1px solid var(--border-subtle); color: var(--text-secondary); }
+  tbody tr:last-child td { border-bottom: none; }
+  tbody tr.hl td { background: rgba(245,200,66,0.05); }
+  .table-wrap { border: 1px solid var(--border-subtle); border-radius: var(--radius-md); overflow: hidden; }
+  td.num { font-variant-numeric: tabular-nums; color: var(--text-primary); font-weight: 600; }
+
+  .note {
+    border: 1px dashed var(--border-strong); border-radius: var(--radius-md);
+    padding: 12px 16px; color: var(--text-muted); font-size: 12.5px; margin-top: 4px;
+  }
+  .note b { color: var(--warning); font-weight: 600; }
+
+  /* ============================================================
+     SEGMENTED CONTROLS / PRESET BUTTONS
+     ============================================================ */
+  .seg { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+  .seg button {
+    padding: 9px 16px; background: var(--bg-panel-2); border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md); color: var(--text-secondary);
+    font-size: 12.5px; font-weight: 600; transition: all 0.15s ease; text-align: center; line-height: 1.35;
+  }
+  .seg button small { display: block; font-size: 10.5px; font-weight: 500; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+  .seg button:hover { border-color: var(--border-strong); color: var(--text-primary); }
+  .seg button.active { background: var(--accent-primary-soft); border-color: var(--accent-primary); color: #6FAEF5; }
+  .seg button.active small { color: #6FAEF5; opacity: 0.8; }
+  .seg button:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 1px; }
+
+  .btn-primary {
+    display: inline-flex; align-items: center; gap: 8px; padding: 10px 20px;
+    background: var(--accent-primary); color: white; font-size: 13px; font-weight: 600;
+    border-radius: var(--radius-pill); transition: all 0.15s ease;
+    box-shadow: 0 2px 8px rgba(46,124,228,0.25);
+  }
+  .btn-primary:hover { background: var(--accent-primary-hover); transform: translateY(-1px); }
+  .btn-ghost {
+    padding: 10px 20px; color: var(--text-secondary); font-size: 13px; font-weight: 600;
+    border-radius: var(--radius-pill); transition: all 0.15s ease; border: 1px solid var(--border-subtle);
+  }
+  .btn-ghost:hover { background: var(--bg-hover); color: var(--text-primary); }
+
+  /* ============================================================
+     SIMULATOR
+     ============================================================ */
+  .sim-layout { display: grid; grid-template-columns: 380px 1fr; gap: 16px; align-items: start; }
+  @media (max-width: 1020px) { .sim-layout { grid-template-columns: 1fr; } }
+  .lever {
+    background: var(--bg-panel); border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-lg); padding: 15px 18px; margin-bottom: 12px;
+  }
+  .lever.rate { border-left: 3px solid var(--warning); }
+  .lever .top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+  .lever .name { font-size: 13px; font-weight: 700; color: var(--text-primary); }
+  .lever .tag { font-size: 12px; font-weight: 700; color: var(--success); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .lever .desc { font-size: 11.5px; color: var(--text-muted); margin: 4px 0 12px; }
+  .lever input[type=range] { width: 100%; accent-color: var(--accent-primary); cursor: pointer; }
+  .lever .val { font-size: 12px; color: var(--text-secondary); display: flex; justify-content: space-between; margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .lever .val .eff { color: var(--success); font-weight: 600; }
+
+  .big-residual { text-align: center; padding: 10px 10px 4px; }
+  .big-residual .n {
+    font-size: 54px; font-weight: 800; line-height: 1; letter-spacing: -0.03em;
+    color: var(--danger); font-variant-numeric: tabular-nums; transition: color .2s ease;
+  }
+  .big-residual.cool .n { color: var(--success); }
+  .big-residual .u { font-size: 11px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-muted); margin-top: 8px; }
+  .heatbar { height: 12px; border-radius: 6px; background: var(--bg-panel-2); overflow: hidden; margin: 16px 0 6px; border: 1px solid var(--border-subtle); }
+  .heatbar .fill { height: 100%; background: linear-gradient(90deg, var(--warning), var(--danger)); transition: width .3s ease; }
+  .hb-labels { display: flex; justify-content: space-between; font-size: 11px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+  .mini-kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 16px; }
+  @media (max-width: 560px) { .mini-kpis { grid-template-columns: 1fr; } }
+  .mini-kpi { background: var(--bg-panel-2); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 12px 14px; }
+  .mini-kpi .v { font-size: 20px; font-weight: 800; color: var(--success); font-variant-numeric: tabular-nums; }
+  .mini-kpi.neutral .v { color: var(--text-primary); }
+  .mini-kpi .l { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+
+  /* ============================================================
+     LISTS
+     ============================================================ */
+  .list-row { display: grid; grid-template-columns: 92px 1fr; gap: 14px; padding: 11px 0; border-bottom: 1px solid var(--border-subtle); }
+  .list-row:last-child { border-bottom: none; }
+  .list-row .when { font-size: 11.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .list-row h5 { font-size: 13px; font-weight: 700; color: var(--text-primary); }
+  .list-row p { font-size: 12px; color: var(--text-muted); }
+  .list-row.off { opacity: 0.42; }
+
+  .alert-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; margin-top: 5px; }
+  .footer-note { color: var(--text-dim); font-size: 11.5px; padding: 18px 4px 0; border-top: 1px solid var(--border-subtle); margin-top: 24px; }
+
+  /* ============================================================
+     WIZARD NAV STATUS
+     ============================================================ */
+  .nav-step { width: 20px; height: 20px; border-radius: 50%; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 10.5px; font-weight: 800; background: var(--bg-panel-2);
+    border: 1px solid var(--border-strong); color: var(--text-muted); }
+  .nav-item.done .nav-step { background: rgba(34,200,154,0.15); border-color: var(--success); color: var(--success); }
+  .nav-item.active .nav-step { background: var(--accent-primary); border-color: var(--accent-primary); color: white; }
+
+  /* ============================================================
+     UPLOAD CARDS
+     ============================================================ */
+  .up-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 18px; }
+  @media (max-width: 1000px) { .up-grid { grid-template-columns: 1fr; } }
+  .up-card {
+    background: var(--bg-panel); border: 1px dashed var(--border-strong);
+    border-radius: var(--radius-lg); padding: 22px 20px; text-align: center;
+    transition: border-color .15s ease;
+  }
+  .up-card:hover { border-color: var(--accent-primary); }
+  .up-card.ok { border-style: solid; border-color: rgba(34,200,154,0.5); }
+  .up-icon { width: 40px; height: 40px; margin: 0 auto 12px; color: var(--accent-primary);
+    background: var(--accent-primary-soft); border-radius: var(--radius-md);
+    display: flex; align-items: center; justify-content: center; }
+  .up-card.ok .up-icon { color: var(--success); background: rgba(34,200,154,0.1); }
+  .up-icon svg { width: 20px; height: 20px; }
+  .up-card h4 { font-size: 14px; font-weight: 700; margin-bottom: 4px; }
+  .up-card p { font-size: 12px; color: var(--text-muted); margin-bottom: 14px; min-height: 32px; }
+  .up-status { font-size: 12px; color: var(--text-dim); }
+  .up-status.ok { color: var(--success); font-weight: 600; }
+  .file-badge {
+    display: inline-flex; align-items: center; gap: 8px; padding: 7px 13px; margin-top: 4px;
+    background: var(--bg-panel-2); border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-pill); font-size: 12px; color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+  .file-badge svg { width: 13px; height: 13px; color: var(--success); flex-shrink: 0; }
+
+  .run-bar { display: flex; align-items: center; justify-content: flex-end; gap: 12px; flex-wrap: wrap; }
+  .btn-primary:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
+
+  .progress-wrap { margin-top: 18px; display: none; }
+  .progress-wrap.show { display: block; }
+  .progress-label { font-size: 12.5px; color: var(--text-secondary); margin-bottom: 8px; display: flex; justify-content: space-between; }
+  .progress-track { height: 8px; background: var(--bg-panel-2); border-radius: 4px; overflow: hidden; border: 1px solid var(--border-subtle); }
+  .progress-fill { height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent-primary), var(--sc-b)); transition: width .35s ease; }
+
+  /* ============================================================
+     EMPTY STATE
+     ============================================================ */
+  .empty {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; padding: 80px 20px; color: var(--text-muted);
+  }
+  .empty svg { width: 44px; height: 44px; color: var(--text-dim); margin-bottom: 16px; }
+  .empty h3 { font-size: 16px; font-weight: 700; color: var(--text-secondary); margin-bottom: 6px; }
+  .empty p { font-size: 13px; max-width: 380px; margin-bottom: 18px; }
+
+  /* ============================================================
+     SCENARIO CARDS
+     ============================================================ */
+  .sc-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 18px; }
+  @media (max-width: 1080px) { .sc-grid { grid-template-columns: 1fr; } }
+  .sc-card {
+    background: var(--bg-panel); border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-lg); padding: 18px; position: relative;
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  .sc-card.winner { border-color: var(--kpi-yellow); box-shadow: 0 0 0 1px rgba(245,200,66,0.4), 0 8px 30px rgba(245,200,66,0.08); }
+  .sc-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .sc-name { font-size: 14.5px; font-weight: 800; }
+  .sc-letter { width: 26px; height: 26px; border-radius: 8px; display: inline-flex; align-items: center;
+    justify-content: center; font-size: 12px; font-weight: 800; color: white; margin-right: 8px; }
+  .winner-chip {
+    position: absolute; top: -11px; right: 14px; padding: 3px 12px;
+    background: linear-gradient(135deg, #E8B733, #F5C842); color: #3A2F0A;
+    border-radius: var(--radius-pill); font-size: 10px; font-weight: 800; letter-spacing: 0.06em;
+    display: none;
+  }
+  .sc-card.winner .winner-chip { display: block; }
+  .sc-row { display: grid; grid-template-columns: 1fr 96px 52px; gap: 10px; align-items: center; }
+  .sc-row label { font-size: 12px; color: var(--text-secondary); }
+  .sc-row input[type=range] { width: 100%; accent-color: var(--accent-primary); cursor: pointer; }
+  .sc-row select {
+    width: 100%; background: var(--bg-panel-2); color: var(--text-primary);
+    border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);
+    font-size: 11.5px; padding: 5px 6px; font-family: inherit;
+  }
+  .sc-row .vv { font-size: 11.5px; font-weight: 700; color: var(--text-primary); text-align: right; font-variant-numeric: tabular-nums; }
+  .sc-result { border-top: 1px solid var(--border-subtle); padding-top: 12px; display: none; }
+  .sc-result.show { display: block; }
+  .sc-result .big { font-size: 26px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .sc-result .sub { font-size: 11.5px; color: var(--text-muted); }
+  .sc-result .split { display: flex; justify-content: space-between; margin-top: 8px; font-size: 12px; }
+  .sc-result .split b { font-variant-numeric: tabular-nums; }
+
+  .action-bar {
+    display: flex; align-items: center; justify-content: flex-end; gap: 12px;
+    padding: 14px 0 0; flex-wrap: wrap;
+  }
+  .btn-winner {
+    display: inline-flex; align-items: center; gap: 8px; padding: 10px 20px;
+    background: linear-gradient(135deg, #E8B733 0%, #F5C842 100%); color: #3A2F0A;
+    font-size: 13px; font-weight: 700; border-radius: var(--radius-pill);
+    box-shadow: 0 4px 16px rgba(245,200,66,0.35); transition: all .15s ease;
+  }
+  .btn-winner:hover:not(:disabled) { box-shadow: 0 6px 20px rgba(245,200,66,0.5); transform: translateY(-1px); }
+  .btn-winner:disabled { opacity: 0.4; cursor: not-allowed; box-shadow: none; }
+
+  /* ============================================================
+     PLAN CHECKLIST
+     ============================================================ */
+  .task {
+    display: grid; grid-template-columns: 26px 1fr auto; gap: 14px; align-items: start;
+    padding: 13px 0; border-bottom: 1px solid var(--border-subtle);
+  }
+  .task:last-child { border-bottom: none; }
+  .task .chk { width: 20px; height: 20px; border-radius: 6px; border: 1.5px solid var(--border-strong);
+    display: flex; align-items: center; justify-content: center; color: transparent; cursor: pointer; margin-top: 1px; }
+  .task.done .chk { background: rgba(34,200,154,0.15); border-color: var(--success); color: var(--success); }
+  .task .chk svg { width: 12px; height: 12px; }
+  .task h5 { font-size: 13.5px; font-weight: 700; }
+  .task.done h5 { text-decoration: line-through; color: var(--text-muted); }
+  .task p { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+  .task .meta { display: flex; gap: 8px; }
+  .task .meta span {
+    font-size: 10.5px; font-weight: 600; color: var(--text-secondary);
+    background: var(--bg-panel-2); border: 1px solid var(--border-subtle);
+    padding: 3px 10px; border-radius: var(--radius-pill); white-space: nowrap;
+  }
+
+  /* ============================================================
+     TOAST
+     ============================================================ */
+  .toast {
+    position: fixed; right: 24px; bottom: 24px; z-index: 200;
+    background: var(--bg-panel-2); border: 1px solid var(--border-strong);
+    border-left: 3px solid var(--success); border-radius: var(--radius-md);
+    padding: 13px 18px; font-size: 13px; color: var(--text-primary); font-weight: 600;
+    box-shadow: var(--shadow-lg); opacity: 0; transform: translateY(10px);
+    transition: all .25s ease; pointer-events: none; max-width: 340px;
+  }
+  .toast.show { opacity: 1; transform: none; }
+</style>
+</head>
+<body>
+<div class="app" id="app">
+<!-- ============ SIDEBAR ============ -->
+<aside class="sidebar">
+  <div class="logo"><div class="logo-mark"></div><div class="logo-text">SIRROS</div></div>
+  <div class="nav-section">
+    <div class="nav-section-title">REDUÇÃO DE HORAS EXTRAS</div>
+    <div class="nav-section-subtitle">Frota interna · Pátio metalúrgico</div>
+    <div class="nav-item active" data-screen="dados" onclick="switchScreen('dados')">
+      <span class="nav-step" id="st1">1</span><span>Carga de dados</span>
+    </div>
+    <div class="nav-item" data-screen="prev" onclick="switchScreen('prev')">
+      <span class="nav-step" id="st2">2</span><span>Previsão</span>
+    </div>
+    <div class="nav-item" data-screen="simu" onclick="switchScreen('simu')">
+      <span class="nav-step" id="st3">3</span><span>Simulação de cenários</span>
+    </div>
+    <div class="nav-item" data-screen="plano" onclick="switchScreen('plano')">
+      <span class="nav-step" id="st4">4</span><span>Plano de ação</span>
+    </div>
+  </div>
+</aside>
+
+<!-- ============ MAIN ============ -->
+<main class="main">
+<header class="topbar">
+  <button class="hamburger" onclick="document.getElementById('app').classList.toggle('nav-open')" aria-label="Abrir navegação">
+    <svg fill="none" height="20" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" width="20">
+      <line x1="3" x2="21" y1="12" y2="12"></line><line x1="3" x2="21" y1="6" y2="6"></line><line x1="3" x2="21" y1="18" y2="18"></line>
+    </svg>
+  </button>
+  <div class="topbar-spacer"></div>
+  <div class="demo-badge">DEMO · DADOS SIMULADOS</div>
+  <div class="org-selector">
+    <svg class="swap-icon" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+      <polyline points="17 1 21 5 17 9"></polyline><path d="M3 11V9a4 4 0 0 1 4-4h14"></path>
+      <polyline points="7 23 3 19 7 15"></polyline><path d="M21 13v2a4 4 0 0 1-4 4H3"></path>
+    </svg>
+    <span>ArcelorMittal — Pátio Metalúrgico</span>
+  </div>
+  <button class="topbar-icon"><div class="user-avatar">RJS</div></button>
+</header>
+
+<div class="screens-wrap">
+
+<!-- ==================== 1 · DADOS ==================== -->
+<section class="screen active" id="screen-dados">
+  <div class="page-header">
+    <div>
+      <div class="title-tag">PASSO 1 DE 4</div>
+      <div class="page-title">Carga de dados</div>
+      <div class="page-subtitle">Envie os dados do período para gerar a previsão de descarregamentos e horas extras</div>
+    </div>
+    <button class="btn-ghost" onclick="loadSample()">Carregar dados de exemplo</button>
+  </div>
+
+  <div class="up-grid">
+    <div class="up-card" id="up1">
+      <div class="up-icon"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg></div>
+      <h4>Carregamentos planejados</h4>
+      <p>Recebimentos programados por fornecedor, material e janela de descarga</p>
+      <div class="up-status" id="us1">Aguardando arquivo · CSV ou XLSX</div>
+    </div>
+    <div class="up-card" id="up2">
+      <div class="up-icon"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg></div>
+      <h4>Calendário de campanhas</h4>
+      <p>Campanhas e paradas programadas das siderúrgicas no horizonte</p>
+      <div class="up-status" id="us2">Aguardando arquivo · XLSX</div>
+    </div>
+    <div class="up-card" id="up3">
+      <div class="up-icon"><svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="13" rx="2"></rect><path d="M7 7V4a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v3"></path></svg></div>
+      <h4>Contrato da frota</h4>
+      <p>Horas contratadas, escalas e tarifas dos manipuladores</p>
+      <div class="up-status" id="us3">Aguardando arquivo · XLSX</div>
+    </div>
+  </div>
+
+  <div class="run-bar">
+    <button class="btn-primary" id="btnRun" disabled onclick="runForecast()">
+      <svg fill="none" height="14" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24" width="14"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+      Rodar previsão
+    </button>
+  </div>
+
+  <div class="progress-wrap" id="progWrap">
+    <div class="progress-label"><span id="progText">Processando…</span><span id="progPct">0%</span></div>
+    <div class="progress-track"><div class="progress-fill" id="progFill"></div></div>
+  </div>
+</section>
+
+<!-- ==================== 2 · PREVISÃO ==================== -->
+<section class="screen" id="screen-prev">
+  <div class="empty" id="prevEmpty">
+    <svg fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M3 3v18h18"></path><path d="M7 14l3-4 4 3 6-6"></path></svg>
+    <h3>Nenhuma previsão gerada</h3>
+    <p>Carregue os dados do período e rode a previsão para ver os descarregamentos e as horas extras esperadas.</p>
+    <button class="btn-primary" onclick="switchScreen('dados')">Ir para carga de dados</button>
+  </div>
+
+  <div id="prevContent" style="display:none">
+    <div class="page-header">
+      <div>
+        <div class="title-tag">PASSO 2 DE 4</div>
+        <div class="page-title">Previsão</div>
+        <div class="page-subtitle">Descarregamentos e horas extras previstos com os dados carregados</div>
+      </div>
+      <div style="display:flex;gap:16px;align-items:flex-end;flex-wrap:wrap">
+        <div class="seg" id="horizonSeg">
+          <button data-h="7" class="active">7 dias</button>
+          <button data-h="30">4 semanas</button>
+          <button data-h="60">8 semanas</button>
+        </div>
+        <button class="btn-primary" onclick="switchScreen('simu')">Simular reduções →</button>
+      </div>
+    </div>
+
+    <div class="kpi-row">
+      <div class="kpi-card blue"><div class="kpi-label">Descarregamentos previstos</div><div class="kpi-value mono" id="pk-mov">—</div><div class="kpi-sub" id="pk-movsub">—</div></div>
+      <div class="kpi-card red"><div class="kpi-label">Hora extra prevista</div><div class="kpi-value mono" id="pk-he">—</div><div class="kpi-sub">3 manipuladores</div></div>
+      <div class="kpi-card yellow"><div class="kpi-label" id="pk-alertlbl">Dias em alerta</div><div class="kpi-value mono" id="pk-alert">—</div><div class="kpi-sub" id="pk-alertsub">—</div></div>
+      <div class="kpi-card green"><div class="kpi-label">Custo estimado de HE</div><div class="kpi-value mono" id="pk-cost">—</div><div class="kpi-sub">tarifa 1,5× contrato</div></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head"><div class="section-title"><span class="dot"></span><span id="chartTitle">HE prevista por dia</span></div></div>
+      <svg class="chart" id="ch-forecast" viewBox="0 0 900 310" role="img" aria-label="Previsão de hora extra"></svg>
+      <div class="legend" id="fcLegend"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head"><div class="section-title"><span class="dot"></span>Alertas do período</div></div>
+      <div id="recList"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== 3 · SIMULAÇÃO ==================== -->
+<section class="screen" id="screen-simu">
+  <div class="empty" id="simuEmpty">
+    <svg fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M9 3v6l-5 9a3 3 0 0 0 3 4h10a3 3 0 0 0 3-4l-5-9V3"></path><line x1="9" y1="3" x2="15" y2="3"></line></svg>
+    <h3>Simulação indisponível</h3>
+    <p>Gere a previsão primeiro. A simulação usa a HE prevista como ponto de partida para comparar os cenários de redução.</p>
+    <button class="btn-primary" onclick="switchScreen('dados')">Ir para carga de dados</button>
+  </div>
+
+  <div id="simuContent" style="display:none">
+    <div class="page-header">
+      <div>
+        <div class="title-tag">PASSO 3 DE 4</div>
+        <div class="page-title">Simulação de cenários</div>
+        <div class="page-subtitle">Configure as alavancas de cada cenário e rode a simulação para encontrar a maior redução de HE</div>
+      </div>
+    </div>
+
+    <div class="sc-grid" id="scGrid"></div>
+
+    <div class="action-bar">
+      <button class="btn-ghost" onclick="clearResults()">Limpar resultados</button>
+      <button class="btn-primary" id="btnSim" onclick="runSimulation()">
+        <svg fill="none" height="14" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24" width="14"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+        Rodar simulação
+      </button>
+      <button class="btn-winner" id="btnAdopt" disabled onclick="adoptWinner()">
+        <svg fill="none" height="14" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24" width="14"><polyline points="20 6 9 17 4 12"></polyline></svg>
+        Adotar cenário vencedor
+      </button>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== 4 · PLANO ==================== -->
+<section class="screen" id="screen-plano">
+  <div class="empty" id="planoEmpty">
+    <svg fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M9 11l3 3L22 4"></path><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>
+    <h3>Nenhum plano adotado</h3>
+    <p>Rode a simulação e adote o cenário vencedor para gerar o plano de ação da operação.</p>
+    <button class="btn-primary" onclick="switchScreen('simu')">Ir para simulação</button>
+  </div>
+
+  <div id="planoContent" style="display:none">
+    <div class="page-header">
+      <div>
+        <div class="title-tag" id="planTag">PASSO 4 DE 4</div>
+        <div class="page-title">Plano de ação</div>
+        <div class="page-subtitle" id="planSub">—</div>
+      </div>
+      <button class="btn-primary" onclick="showToast('Plano exportado — pronto para compartilhar com a operação')">
+        <svg fill="none" height="14" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" width="14"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+        Exportar plano
+      </button>
+    </div>
+
+    <div class="kpi-row">
+      <div class="kpi-card red"><div class="kpi-label">HE antes do plano</div><div class="kpi-value mono">297 h</div><div class="kpi-sub">por mês</div></div>
+      <div class="kpi-card green"><div class="kpi-label">HE com o plano</div><div class="kpi-value mono" id="pl-he">—</div><div class="kpi-sub">por mês</div></div>
+      <div class="kpi-card blue"><div class="kpi-label">Redução</div><div class="kpi-value mono" id="pl-red">—</div></div>
+      <div class="kpi-card yellow"><div class="kpi-label">Economia projetada</div><div class="kpi-value mono" id="pl-eco">—</div><div class="kpi-sub">por ano</div></div>
+    </div>
+
+    <div class="grid2 row-gap">
+      <div class="panel">
+        <div class="panel-head"><div class="section-title"><span class="dot"></span>Ações da operação</div></div>
+        <div id="taskList"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><div class="section-title"><span class="dot"></span>Efeito por alavanca</div></div>
+        <svg class="chart" id="ch-water" viewBox="0 0 860 300" role="img" aria-label="Cascata de reduções do plano"></svg>
+      </div>
+    </div>
+    <div class="footer-note">Demonstração · Dados simulados para visualização do sistema.</div>
+  </div>
+</section>
+
+</div>
+</main>
+</div>
+<div class="toast" id="toast"></div>
+<script>
+"use strict";
+/* ================= STATE / NAV ================= */
+const st={loaded:false,ran:false,winner:null,adopted:false};
+
+function switchScreen(s){
+  document.querySelectorAll('.nav-item').forEach(el=>el.classList.toggle('active', el.dataset.screen===s));
+  document.querySelectorAll('.screen').forEach(el=>el.classList.toggle('active', el.id==='screen-'+s));
+  document.getElementById('app').classList.remove('nav-open');
+}
+function stepDone(n){
+  const el=document.getElementById('st'+n);
+  el.parentElement.classList.add('done');
+  el.innerHTML='<svg fill="none" width="11" height="11" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+}
+let toastT;
+function showToast(msg){
+  const t=document.getElementById('toast');
+  t.textContent=msg; t.classList.add('show');
+  clearTimeout(toastT); toastT=setTimeout(()=>t.classList.remove('show'),3200);
+}
+
+/* ================= SVG HELPERS ================= */
+const S=(tag,attrs={},parent=null)=>{
+  const el=document.createElementNS('http://www.w3.org/2000/svg',tag);
+  for(const k in attrs) el.setAttribute(k,attrs[k]);
+  if(parent) parent.appendChild(el);
+  return el;
+};
+const txt=(p,x,y,t,fs=11,fill='#6B7489',anchor='middle',w=500)=>{
+  const e=S('text',{x,y,'font-size':fs,fill,'text-anchor':anchor,
+    'font-family':'-apple-system,BlinkMacSystemFont,Segoe UI,Inter,Arial,sans-serif','font-weight':w},p);
+  e.textContent=t; return e;
+};
+const fmtBRL=v=>'R$ '+(v>=1e6?(v/1e6).toFixed(2).replace('.',',')+' M':Math.round(v/1000)+' mil');
+const C={blue:'#3B82F6',cyan:'#06B6D4',amber:'#F59E0B',red:'#E74F5E',green:'#22C89A',
+  yellow:'#F5C842',purple:'#A78BFA',base:'#6B7489',dim:'#4A5369',line:'#2A3547',txt:'#E8EDF5',mut:'#6B7489',sec:'#A2ADC2'};
+
+/* ================= 1 · CARGA DE DADOS ================= */
+const FILES=[
+  {card:'up1',status:'us1',name:'Carregamentos_Jul-Ago.csv',info:'2.573 descargas planejadas'},
+  {card:'up2',status:'us2',name:'Campanhas_Siderurgicas.xlsx',info:'3 eventos no horizonte'},
+  {card:'up3',status:'us3',name:'Contrato_Frota_2026.xlsx',info:'3 manipuladores · 771 h/mês'}
+];
+function loadSample(){
+  if(st.loaded) return;
+  FILES.forEach((f,i)=>{
+    setTimeout(()=>{
+      const card=document.getElementById(f.card);
+      card.classList.add('ok');
+      document.getElementById(f.status).outerHTML=
+        `<div class="file-badge"><svg fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"></polyline></svg>${f.name}<span style="color:var(--text-dim)">· ${f.info}</span></div>`;
+      if(i===FILES.length-1){
+        st.loaded=true; stepDone(1);
+        document.getElementById('btnRun').disabled=false;
+        showToast('Dados carregados — pronto para rodar a previsão');
+      }
+    }, 280*(i+1));
+  });
+}
+const PROG_STEPS=['Validando arquivos…','Cruzando carregamentos com campanhas…','Gerando previsão de descarregamentos…','Calculando horas extras esperadas…','Concluído'];
+function runForecast(){
+  if(!st.loaded||st.ran) { if(st.ran){switchScreen('prev');} return; }
+  const wrap=document.getElementById('progWrap'),fill=document.getElementById('progFill'),
+        ptx=document.getElementById('progText'),pct=document.getElementById('progPct');
+  wrap.classList.add('show');
+  document.getElementById('btnRun').disabled=true;
+  PROG_STEPS.forEach((s,i)=>{
+    setTimeout(()=>{
+      const p=Math.round((i+1)/PROG_STEPS.length*100);
+      ptx.textContent=s; pct.textContent=p+'%'; fill.style.width=p+'%';
+      if(i===PROG_STEPS.length-1){
+        setTimeout(()=>{
+          st.ran=true; stepDone(2);
+          document.getElementById('prevEmpty').style.display='none';
+          document.getElementById('prevContent').style.display='block';
+          document.getElementById('simuEmpty').style.display='none';
+          document.getElementById('simuContent').style.display='block';
+          renderForecast(); buildScenarios();
+          switchScreen('prev');
+          showToast('Previsão gerada com sucesso');
+        },420);
+      }
+    }, 480*(i+1));
+  });
+}
+
+/* ================= 2 · PREVISÃO ================= */
+const DAYS=['Qua 08','Qui 09','Sex 10','Sáb 11','Dom 12','Seg 13','Ter 14'];
+const CAP=[25.7,25.7,25.7,12.2,10,25.7,25.7];
+const HE7=[9.4,8.1,13.8,18.9,1.6,11.6,9.2];
+const MOV7=[46,41,52,24,10,48,43];
+const WEEKS=[
+  {n:'Sem 1',per:'08–14/07',he:72,vol:310,camp:0},
+  {n:'Sem 2',per:'15–21/07',he:66,vol:288,camp:0},
+  {n:'Sem 3',per:'22–28/07',he:89,vol:392,camp:1},
+  {n:'Sem 4',per:'29/07–04/08',he:94,vol:405,camp:1},
+  {n:'Sem 5',per:'05–11/08',he:70,vol:300,camp:0},
+  {n:'Sem 6',per:'12–18/08',he:41,vol:180,camp:-1},
+  {n:'Sem 7',per:'19–25/08',he:79,vol:342,camp:1},
+  {n:'Sem 8',per:'26/08–01/09',he:83,vol:356,camp:1}
+];
+let horizon=7;
+
+function renderForecast(){
+  const sv=document.getElementById('ch-forecast'); sv.innerHTML='';
+  const leg=document.getElementById('fcLegend');
+  if(horizon===7){
+    document.getElementById('chartTitle').textContent='HE prevista por dia';
+    document.getElementById('pk-mov').textContent=MOV7.reduce((a,b)=>a+b,0);
+    document.getElementById('pk-movsub').textContent='nos próximos 7 dias';
+    const tot=HE7.reduce((a,b)=>a+b,0);
+    document.getElementById('pk-he').textContent=tot.toFixed(0)+' h';
+    document.getElementById('pk-alertlbl').textContent='Dias em alerta';
+    document.getElementById('pk-alert').textContent=HE7.filter(v=>v>12).length;
+    document.getElementById('pk-alertsub').textContent='HE prevista acima de 12 h';
+    document.getElementById('pk-cost').textContent=fmtBRL(tot*225);
+    leg.innerHTML=`<span><i class="sw" style="background:${C.amber}"></i>HE prevista (h)</span>
+      <span><i class="sw" style="background:rgba(245,158,11,.25)"></i>Faixa de confiança</span>
+      <span><i class="sw" style="background:${C.cyan}"></i>Capacidade de contrato</span>
+      <span><i class="sw" style="background:${C.red}"></i>Dia em alerta</span>`;
+    const x0=60,y0=245,hMax=185,vMax=24,slot=(840-x0)/7,bw=54,band=3.5;
+    [0,6,12,18,24].forEach(g=>{
+      const y=y0-g/vMax*hMax;
+      S('line',{x1:46,y1:y,x2:850,y2:y,stroke:C.line,'stroke-width':.7,'stroke-dasharray':'3 4'},sv);
+      txt(sv,40,y+3,g+'h',9.5,C.dim,'end');
+    });
+    const yA=y0-12/vMax*hMax;
+    S('line',{x1:46,y1:yA,x2:850,y2:yA,stroke:C.red,'stroke-width':1,'stroke-dasharray':'6 5',opacity:.6},sv);
+    txt(sv,846,yA-6,'limite de alerta 12 h',9.5,C.red,'end',600);
+    HE7.forEach((v,i)=>{
+      const cx=x0+i*slot+slot/2;
+      const yc=y0-Math.min(CAP[i],vMax)/vMax*hMax;
+      S('line',{x1:cx-bw/2-6,y1:yc,x2:cx+bw/2+6,y2:yc,stroke:C.cyan,'stroke-width':2.5},sv);
+      const y1=y0-Math.min(v+band,vMax)/vMax*hMax,y2b=y0-Math.max(v-band,0)/vMax*hMax;
+      S('rect',{x:cx-bw/2,y:y1,width:bw,height:y2b-y1,fill:'rgba(245,158,11,.16)',rx:5},sv);
+      const h=v/vMax*hMax,hot=v>12;
+      S('rect',{x:cx-bw/2+10,y:y0-h,width:bw-20,height:h,fill:hot?C.red:C.amber,rx:5},sv);
+      txt(sv,cx,y0-h-8,v.toFixed(1).replace('.',','),11,hot?C.red:C.amber,'middle',800);
+      txt(sv,cx,y0+18,DAYS[i],10.5,i===3?C.yellow:C.mut,'middle',i===3?700:500);
+      txt(sv,cx,y0+34,MOV7[i]+' desc.',9.5,C.dim);
+    });
+  } else {
+    const weeks=WEEKS.slice(0,horizon===30?4:8);
+    document.getElementById('chartTitle').textContent='HE prevista por semana';
+    document.getElementById('pk-mov').textContent=weeks.reduce((a,w)=>a+w.vol,0).toLocaleString('pt-BR');
+    document.getElementById('pk-movsub').textContent='no horizonte de '+(horizon===30?'4':'8')+' semanas';
+    const tot=weeks.reduce((a,w)=>a+w.he,0);
+    document.getElementById('pk-he').textContent=Math.round(tot)+' h';
+    document.getElementById('pk-alertlbl').textContent='Semanas de campanha';
+    document.getElementById('pk-alert').textContent=weeks.filter(w=>w.camp===1).length;
+    document.getElementById('pk-alertsub').textContent='pico de recebimento das siderúrgicas';
+    document.getElementById('pk-cost').textContent=fmtBRL(tot*225);
+    leg.innerHTML=`<span><i class="sw" style="background:${C.amber}"></i>HE prevista (h/sem)</span>
+      <span><i class="sw" style="background:rgba(245,158,11,.25)"></i>Campanha siderúrgica</span>
+      <span><i class="sw" style="background:rgba(6,182,212,.25)"></i>Parada programada</span>`;
+    const x0=64,y0=250,hMax=190,vMax=100,slot=(860-x0)/weeks.length,bw=Math.min(46,slot/2);
+    weeks.forEach((w,i)=>{
+      if(w.camp!==0){
+        S('rect',{x:x0+i*slot+4,y:y0-hMax-14,width:slot-8,height:hMax+14,
+          fill:w.camp===1?'rgba(245,158,11,.09)':'rgba(6,182,212,.10)',rx:8},sv);
+        txt(sv,x0+i*slot+slot/2,y0-hMax-20,w.camp===1?'CAMPANHA':'PARADA',8.5,w.camp===1?C.amber:C.cyan,'middle',800);
+      }
+    });
+    [0,25,50,75,100].forEach(g=>{
+      const y=y0-g/vMax*hMax;
+      S('line',{x1:48,y1:y,x2:868,y2:y,stroke:C.line,'stroke-width':.7,'stroke-dasharray':'3 4'},sv);
+      txt(sv,42,y+3,g+'h',9.5,C.dim,'end');
+    });
+    weeks.forEach((w,i)=>{
+      const cx=x0+i*slot+slot/2,h=w.he/vMax*hMax,hot=w.camp===1;
+      S('rect',{x:cx-bw/2,y:y0-h,width:bw,height:h,fill:hot?C.red:C.amber,rx:6,opacity:hot?1:.85},sv);
+      txt(sv,cx,y0-h-8,Math.round(w.he)+' h',11,hot?C.red:C.amber,'middle',800);
+      txt(sv,cx,y0+16,w.n,10.5,C.mut,'middle',600);
+      txt(sv,cx,y0+31,w.per,8.5,C.dim);
+    });
+    S('line',{x1:48,y1:y0,x2:868,y2:y0,stroke:C.line,'stroke-width':1},sv);
+  }
+  renderAlerts();
+}
+function renderAlerts(){
+  let recs=[];
+  if(horizon===7){
+    HE7.forEach((v,i)=>{
+      if(v>16) recs.push({d:DAYS[i],t:'Programar vaga extra com antecedência',b:`HE prevista de ${v.toFixed(1).replace('.',',')} h — acima da capacidade do dia.`,c:'var(--danger)'});
+      else if(v>12) recs.push({d:DAYS[i],t:'Preparar extensão de turno',b:`HE prevista de ${v.toFixed(1).replace('.',',')} h. Extensão em 1 manipulador cobre a demanda.`,c:'var(--sc-d)'});
+      else if(v<4) recs.push({d:DAYS[i],t:'Janela livre para manutenção',b:`Demanda prevista baixa (${v.toFixed(1).replace('.',',')} h).`,c:'var(--success)'});
+    });
+  } else {
+    recs=[
+      {d:'Sem 3–4',t:'Campanha ArcelorMittal — recebimento intensivo',b:'Volume +32%, concentrado em PACH. Sem ação, HE quase diária nos 3 manipuladores.',c:'var(--sc-d)'},
+      {d:'Sem 6',t:'Parada programada da aciaria',b:'Volume cai ~40%. Janela ideal para manutenção dos manipuladores.',c:'var(--sc-b)'},
+      {d:'Sem 7–8',t:'Retomada pós-parada',b:'Recomposição de estoque gera segunda onda de recebimento.',c:'var(--sc-d)'}
+    ].filter(r=>horizon===60||r.d.startsWith('Sem 3'));
+  }
+  document.getElementById('recList').innerHTML=recs.map(r=>`
+    <div class="list-row">
+      <div class="when" style="color:${r.c}">${r.d}</div>
+      <div><h5 style="color:${r.c}">${r.t}</h5><p>${r.b}</p></div>
+    </div>`).join('');
+}
+document.getElementById('horizonSeg').addEventListener('click',e=>{
+  const b=e.target.closest('button'); if(!b) return;
+  document.querySelectorAll('#horizonSeg button').forEach(x=>x.classList.remove('active'));
+  b.classList.add('active'); horizon=+b.dataset.h; renderForecast();
+});
+
+/* ================= 3 · SIMULAÇÃO ================= */
+const BASE={total:297,tarde:112,sab:75};
+const SCEN=[
+  {id:0,letter:'A',name:'Ajustes rápidos',color:C.blue,l1:20,l2:4,l3:0.12,l4:10,
+   d:'Só o que não exige renegociação pesada'},
+  {id:1,letter:'B',name:'Plano equilibrado',color:C.cyan,l1:35,l2:8,l3:0.12,l4:20,
+   d:'Recebimento + contrato + previsão'},
+  {id:2,letter:'C',name:'Máxima redução',color:C.purple,l1:50,l2:12,l3:0.22,l4:40,
+   d:'Todas as alavancas no limite viável'}
+];
+function calc(s){
+  const r1=BASE.tarde*0.53*(s.l1/100)*0.8;
+  let rem=BASE.total-r1;
+  const conv=Math.min(s.l2*4.33,BASE.sab*(rem/BASE.total));
+  rem-=conv;
+  const r3=rem*s.l3; rem-=r3;
+  const r4=rem*(s.l4/100)*0.4; rem-=r4;
+  const rate=150,heRate=rate*1.5;
+  const ecoM=(r1+r3+r4)*heRate+conv*(heRate-rate);
+  return {r1,conv,r3,r4,rem,ecoM,red:1-rem/BASE.total};
+}
+function buildScenarios(){
+  document.getElementById('scGrid').innerHTML=SCEN.map(s=>`
+    <div class="sc-card" id="sc${s.id}">
+      <div class="winner-chip">MELHOR CENÁRIO</div>
+      <div class="sc-head">
+        <div class="sc-name"><span class="sc-letter" style="background:${s.color}">${s.letter}</span>${s.name}</div>
+      </div>
+      <p style="font-size:11.5px;color:var(--text-muted);margin-top:-6px">${s.d}</p>
+      <div class="sc-row"><label>PACH para a manhã</label>
+        <input type="range" min="0" max="60" step="5" value="${s.l1}" data-s="${s.id}" data-k="l1">
+        <span class="vv" id="v${s.id}l1">${s.l1}%</span></div>
+      <div class="sc-row"><label>+ contrato no sábado</label>
+        <input type="range" min="0" max="16" step="2" value="${s.l2}" data-s="${s.id}" data-k="l2">
+        <span class="vv" id="v${s.id}l2">${s.l2} h</span></div>
+      <div class="sc-row"><label>Previsão na escala</label>
+        <select data-s="${s.id}" data-k="l3">
+          <option value="0"${s.l3===0?' selected':''}>Desligada</option>
+          <option value="0.12"${s.l3===0.12?' selected':''}>Conservadora</option>
+          <option value="0.22"${s.l3===0.22?' selected':''}>Plena</option>
+        </select><span class="vv"></span></div>
+      <div class="sc-row"><label>Redução de ociosidade</label>
+        <input type="range" min="0" max="50" step="5" value="${s.l4}" data-s="${s.id}" data-k="l4">
+        <span class="vv" id="v${s.id}l4">${s.l4}%</span></div>
+      <div class="sc-result" id="res${s.id}"></div>
+    </div>`).join('');
+  document.getElementById('scGrid').addEventListener('input',e=>{
+    const el=e.target,si=+el.dataset.s,k=el.dataset.k;
+    if(si==null||!k) return;
+    SCEN[si][k]=+el.value;
+    const vv=document.getElementById('v'+si+k);
+    if(vv) vv.textContent=k==='l2'?el.value+' h':el.value+'%';
+    clearResults();
+  });
+}
+function runSimulation(){
+  let best=-1,bestEco=-1;
+  SCEN.forEach(s=>{
+    const r=calc(s);
+    s.result=r;
+    if(r.ecoM>bestEco){bestEco=r.ecoM;best=s.id;}
+    document.getElementById('res'+s.id).innerHTML=`
+      <div class="big" style="color:${r.red>=0.3?'var(--success)':'var(--sc-d)'}">${Math.round(r.rem)} h</div>
+      <div class="sub">HE restante / mês · redução de ${Math.round(r.red*100)}%</div>
+      <div class="split"><span style="color:var(--text-muted)">Economia/ano</span><b style="color:var(--success)">${fmtBRL(r.ecoM*12)}</b></div>`;
+    document.getElementById('res'+s.id).classList.add('show');
+    document.getElementById('sc'+s.id).classList.remove('winner');
+  });
+  st.winner=best; stepDone(3);
+  document.getElementById('sc'+best).classList.add('winner');
+  document.getElementById('btnAdopt').disabled=false;
+  showToast('Simulação concluída — cenário '+SCEN[best].letter+' tem a maior economia');
+}
+function clearResults(){
+  SCEN.forEach(s=>{
+    document.getElementById('res'+s.id)?.classList.remove('show');
+    document.getElementById('sc'+s.id)?.classList.remove('winner');
+  });
+  st.winner=null;
+  document.getElementById('btnAdopt').disabled=true;
+}
+
+/* ================= 4 · PLANO ================= */
+function adoptWinner(){
+  if(st.winner==null) return;
+  const s=SCEN[st.winner],r=calc(s);
+  st.adopted=true; stepDone(4);
+  document.getElementById('planoEmpty').style.display='none';
+  document.getElementById('planoContent').style.display='block';
+  document.getElementById('planSub').textContent='Cenário '+s.letter+' — '+s.name+' · gerado a partir da simulação';
+  document.getElementById('pl-he').textContent=Math.round(r.rem)+' h';
+  document.getElementById('pl-red').textContent='−'+Math.round(r.red*100)+'%';
+  document.getElementById('pl-eco').textContent=fmtBRL(r.ecoM*12);
+
+  const tasks=[];
+  if(s.l1>0) tasks.push({t:`Reagendar ${s.l1}% das descargas de PACH para 6h–12h`,p:'Negociar janelas de recebimento com os fornecedores das semanas de campanha.',o:'Recebimento',z:'2 semanas'});
+  if(s.l2>0) tasks.push({t:`Incluir +${s.l2} h de contrato por sábado`,p:'Renegociar com a contratada a conversão de vaga extra em hora de contrato.',o:'Suprimentos',z:'4–6 semanas'});
+  if(s.l3>0) tasks.push({t:`Ativar previsão ${s.l3<0.2?'conservadora':'plena'} na escala diária`,p:'A programação passa a acionar HE somente quando a demanda prevista exigir.',o:'Programação',z:'1 semana'});
+  if(s.l4>0) tasks.push({t:`Meta de redução de ociosidade: ${s.l4}%`,p:'Revisar sequenciamento de atividades dos manipuladores e acompanhar na rotina.',o:'Operação',z:'Contínuo'});
+  tasks.push({t:'Antecipar volume das semanas de campanha (Sem 3–4)',p:'Puxar ~15% das descargas para as semanas ociosas, conforme o calendário das siderúrgicas.',o:'Planejamento',z:'Antes da Sem 3'});
+
+  document.getElementById('taskList').innerHTML=tasks.map((t,i)=>`
+    <div class="task" id="task${i}">
+      <div class="chk" onclick="this.parentElement.classList.toggle('done')">
+        <svg fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"></polyline></svg>
+      </div>
+      <div><h5>${t.t}</h5><p>${t.p}</p></div>
+      <div class="meta"><span>${t.o}</span><span>${t.z}</span></div>
+    </div>`).join('');
+
+  renderWaterfall(r);
+  switchScreen('plano');
+  showToast('Plano de ação gerado a partir do cenário '+s.letter);
+}
+function renderWaterfall(r){
+  const sv=document.getElementById('ch-water'); sv.innerHTML='';
+  const steps=[
+    {n:'HE prevista',v:BASE.total,type:'base'},
+    {n:'PACH',v:r.r1,type:'cut'},
+    {n:'Sábado',v:r.conv,type:'conv'},
+    {n:'Previsão',v:r.r3,type:'cut'},
+    {n:'Ociosidade',v:r.r4,type:'cut'},
+    {n:'HE residual',v:r.rem,type:'res'}
+  ];
+  const x0=70,y0=240,hMax=190,vMax=300,slot=(840-x0)/6,bw=86;
+  [0,100,200,300].forEach(g=>{
+    const y=y0-g/vMax*hMax;
+    S('line',{x1:52,y1:y,x2:850,y2:y,stroke:C.line,'stroke-width':.7,'stroke-dasharray':'3 4'},sv);
+    txt(sv,46,y+3,g,9.5,C.dim,'end');
+  });
+  let cum=BASE.total;
+  steps.forEach((stp,i)=>{
+    const cx=x0+i*slot+slot/2-bw/2;
+    if(stp.type==='base'||stp.type==='res'){
+      const h=stp.v/vMax*hMax;
+      const col=stp.type==='base'?C.red:(stp.v/BASE.total<=0.7?C.green:C.amber);
+      S('rect',{x:cx,y:y0-h,width:bw,height:h,fill:col,rx:6,opacity:stp.type==='base'?.92:1},sv);
+      txt(sv,cx+bw/2,y0-h-8,Math.round(stp.v)+' h',12,col,'middle',800);
+    } else {
+      const top=y0-cum/vMax*hMax;
+      const h=Math.max(stp.v/vMax*hMax,1.5);
+      S('rect',{x:cx,y:top,width:bw,height:h,fill:stp.type==='conv'?C.cyan:C.blue,rx:5,opacity:.92},sv);
+      if(stp.v>=1) txt(sv,cx+bw/2,top-6,'−'+Math.round(stp.v)+' h',11,stp.type==='conv'?C.cyan:C.blue,'middle',700);
+      S('line',{x1:cx+bw,y1:top+h,x2:cx+slot,y2:top+h,stroke:C.dim,'stroke-width':.8,'stroke-dasharray':'3 3'},sv);
+      cum-=stp.v;
+    }
+    txt(sv,x0+i*slot+slot/2,y0+18,stp.n,10.5,C.mut);
+  });
+  S('line',{x1:52,y1:y0,x2:850,y2:y0,stroke:C.line,'stroke-width':1},sv);
+}
+</script>
+</body>
+</html>
